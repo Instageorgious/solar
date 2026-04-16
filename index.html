@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Solar System Orbits</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #0a0a14; font-family: system-ui, sans-serif; color: #eee; padding: 1rem; }
+#solar-wrap { width: 100%; max-width: 900px; margin: 0 auto; padding: 0.75rem 0; }
+#controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; padding: 0 4px; }
+#controls label { font-size: 13px; color: #aaa; }
+#controls select { font-size: 13px; padding: 4px 8px; border: 0.5px solid #444; border-radius: 8px; background: #1a1a2a; color: #eee; }
+#controls .speed-row { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 180px; }
+#controls input[type=range] { flex: 1; accent-color: #4a90d9; }
+#speed-val { font-size: 13px; font-weight: 500; min-width: 38px; color: #eee; }
+#canvas-wrap { width: 100%; aspect-ratio: 1 / 0.72; position: relative; }
+canvas { width: 100%; height: 100%; display: block; border-radius: 12px; }
+.planet-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #aaa; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+#legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<div id="solar-wrap">
+  <div id="controls">
+    <label>Reference planet:</label>
+    <select id="ref-planet">
+      <option value="Mercury">Mercury</option>
+      <option value="Venus">Venus</option>
+      <option value="Earth" selected>Earth</option>
+      <option value="Mars">Mars</option>
+      <option value="Jupiter">Jupiter</option>
+      <option value="Saturn">Saturn</option>
+      <option value="Uranus">Uranus</option>
+      <option value="Neptune">Neptune</option>
+      <option value="Pluto">Pluto</option>
+    </select>
+    <label>completes one orbit in</label>
+    <div class="speed-row">
+      <input type="range" id="year-dur" min="2" max="30" step="1" value="10">
+      <span id="speed-val">10s</span>
+    </div>
+  </div>
+  <div id="canvas-wrap"><canvas id="c"></canvas></div>
+  <div id="legend"></div>
+</div>
+
+<script>
+const planets = [
+  { name:"Mercury", period:0.241,  r:2.0,  color:"#b5b5b5", orbitR:0.090 },
+  { name:"Venus",   period:0.615,  r:3.0,  color:"#e8c97a", orbitR:0.130 },
+  { name:"Earth",   period:1.000,  r:3.2,  color:"#4a90d9", orbitR:0.175 },
+  { name:"Mars",    period:1.881,  r:2.5,  color:"#c1440e", orbitR:0.225 },
+  { name:"Jupiter", period:11.86,  r:7.0,  color:"#c88b5a", orbitR:0.320, ring:true },
+  { name:"Saturn",  period:29.46,  r:6.0,  color:"#e0c97a", orbitR:0.400, ring:true },
+  { name:"Uranus",  period:84.01,  r:4.5,  color:"#7de8e8", orbitR:0.475, ring:true },
+  { name:"Neptune", period:164.8,  r:4.3,  color:"#5b7cf7", orbitR:0.540, ring:true },
+  { name:"Pluto",   period:248.0,  r:1.5,  color:"#c8b8a2", orbitR:0.590 },
+];
+
+const asteroidBelt = [];
+for (let i = 0; i < 180; i++) {
+  asteroidBelt.push({
+    angle: Math.random() * Math.PI * 2,
+    r: 0.258 + Math.random() * 0.042,
+    speed: 2.7 + Math.random() * 0.8,
+    size: 0.5 + Math.random() * 1.1
+  });
+}
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const refSel = document.getElementById('ref-planet');
+const durSlider = document.getElementById('year-dur');
+const speedVal = document.getElementById('speed-val');
+
+let W, H, cx, cy, scale;
+let startTime = null;
+let animFrame;
+
+function resize() {
+  const wrap = document.getElementById('canvas-wrap');
+  W = wrap.clientWidth;
+  H = wrap.clientHeight;
+  canvas.width = W * devicePixelRatio;
+  canvas.height = H * devicePixelRatio;
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  cx = W / 2; cy = H / 2;
+  scale = Math.min(W, H) * 0.49;
+}
+
+function getRefPeriod() {
+  const name = refSel.value;
+  return planets.find(p => p.name === name).period;
+}
+
+function getYearDur() { return parseFloat(durSlider.value); }
+
+function getAngularSpeed(planet) {
+  const refPeriod = getRefPeriod();
+  const yearDur = getYearDur();
+  return (2 * Math.PI) / (yearDur * (planet.period / refPeriod));
+}
+
+function draw(ts) {
+  if (!startTime) startTime = ts;
+  const t = (ts - startTime) / 1000;
+
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.fillStyle = '#0a0a14';
+  ctx.fillRect(0, 0, W, H);
+
+  const orbitColor = 'rgba(255,255,255,0.07)';
+
+  planets.forEach(p => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, p.orbitR * scale, 0, Math.PI * 2);
+    ctx.strokeStyle = orbitColor;
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+  });
+
+  const marsSpeed = getAngularSpeed(planets[3]);
+  const jupSpeed = getAngularSpeed(planets[4]);
+  const beltBaseSpeed = (marsSpeed + jupSpeed) / 2;
+
+  asteroidBelt.forEach(a => {
+    const angle = a.angle + beltBaseSpeed * a.speed / 3 * t;
+    const ar = a.r * scale;
+    const ax = cx + ar * Math.cos(angle);
+    const ay = cy + ar * Math.sin(angle);
+    ctx.beginPath();
+    ctx.arc(ax, ay, a.size, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(200,200,200,0.35)';
+    ctx.fill();
+  });
+
+  const sunR = Math.max(8, scale * 0.028);
+  const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, sunR);
+  grd.addColorStop(0, '#fff7aa');
+  grd.addColorStop(0.4, '#ffcc00');
+  grd.addColorStop(1, '#ff8800');
+  ctx.beginPath();
+  ctx.arc(cx, cy, sunR, 0, Math.PI * 2);
+  ctx.fillStyle = grd;
+  ctx.fill();
+
+  planets.forEach(p => {
+    const omega = getAngularSpeed(p);
+    const angle = omega * t - Math.PI / 2;
+    const px = cx + p.orbitR * scale * Math.cos(angle);
+    const py = cy + p.orbitR * scale * Math.sin(angle);
+    const pr = Math.max(1.2, p.r * (scale / 300));
+
+    if (p.ring) {
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.scale(1, 0.38);
+      ctx.beginPath();
+      ctx.arc(0, 0, pr * 2.2, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(200,180,100,0.55)';
+      ctx.lineWidth = pr * 0.9;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fillStyle = p.color;
+    ctx.fill();
+
+    if (scale > 180) {
+      const labelSize = Math.max(9, scale * 0.030);
+      ctx.font = `${labelSize}px system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.name, px, py - pr - 3);
+    }
+  });
+
+  animFrame = requestAnimationFrame(draw);
+}
+
+function buildLegend() {
+  const leg = document.getElementById('legend');
+  leg.innerHTML = '';
+  planets.forEach(p => {
+    const row = document.createElement('div');
+    row.className = 'planet-row';
+    const dot = document.createElement('div');
+    dot.className = 'dot';
+    dot.style.background = p.color;
+    const txt = document.createElement('span');
+    const refPeriod = getRefPeriod();
+    const yearDur = getYearDur();
+    const actualDur = yearDur * (p.period / refPeriod);
+    txt.textContent = `${p.name} — ${actualDur < 1 ? actualDur.toFixed(2) : actualDur.toFixed(1)}s / orbit`;
+    row.appendChild(dot); row.appendChild(txt);
+    leg.appendChild(row);
+  });
+}
+
+function restart() {
+  startTime = null;
+  speedVal.textContent = durSlider.value + 's';
+  buildLegend();
+}
+
+refSel.addEventListener('change', restart);
+durSlider.addEventListener('input', restart);
+
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(animFrame);
+  resize();
+  startTime = null;
+  requestAnimationFrame(draw);
+});
+
+resize();
+buildLegend();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
